@@ -311,14 +311,14 @@ impl AuthCommands {
             settings.server.as_deref().unwrap_or("(not set)")
         );
         // get_api_key() also honors VT_API_KEY; has_api_key() checks the config field only.
-        let method = if settings.get_api_key().is_some() {
+        let mut method = if settings.get_api_key().is_some() {
             "api-key"
         } else if settings.token.is_some() {
             "token"
         } else {
             "not authenticated"
         };
-        println!("Auth: {method}");
+        let mut verified = true;
         if method != "not authenticated" {
             let server = settings.get_server()?;
             let token = settings.get_token().ok();
@@ -344,10 +344,30 @@ impl AuthCommands {
                         .unwrap_or("-");
                     println!("User: {name} (id {id})");
                 }
-                Err(e) => eprintln!("User: (unavailable: {e})"),
+                Err(e) => {
+                    // A stored token that the server rejects (expired/revoked)
+                    // must not be reported as authenticated: CLI connectors poll
+                    // this command to decide whether the user is still connected.
+                    // A transient/network failure is different and keeps the
+                    // stored state, so a flaky link does not log the user out.
+                    let text = e.to_string().to_lowercase();
+                    if text.contains("unauthenticated") || text.contains("401") {
+                        eprintln!("User: (credentials rejected: {e})");
+                        method = "expired";
+                        verified = false;
+                    } else {
+                        eprintln!("User: (unavailable: {e})");
+                    }
+                }
             }
         }
+        println!("Auth: {method}");
         println!("Config: {}", Settings::config_path()?.display());
+        if !verified {
+            return Err(VtCliError::Auth(
+                "stored credentials are no longer valid; run 'vt-cli auth login' again".to_string(),
+            ));
+        }
         Ok(())
     }
 
