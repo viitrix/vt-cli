@@ -35,6 +35,11 @@ pub enum AuthCommands {
         /// Password
         #[arg(short, long)]
         password: Option<String>,
+
+        /// Device authorization flow: print a URL, wait for approval in the
+        /// browser, then save the issued token (used by WorkBuddy connectors)
+        #[arg(long)]
+        device: bool,
     },
 
     /// Logout and clear saved credentials
@@ -86,9 +91,14 @@ impl AuthCommands {
                 server,
                 user,
                 password,
+                device,
             } => {
-                self.login(server.clone(), user.clone(), password.clone())
-                    .await
+                if *device {
+                    self.login_device(server.clone()).await
+                } else {
+                    self.login(server.clone(), user.clone(), password.clone())
+                        .await
+                }
             }
             AuthCommands::Logout => self.logout().await,
             AuthCommands::Status => self.status().await,
@@ -190,6 +200,108 @@ impl AuthCommands {
         eprintln!("Configuration saved to {:?}", Settings::config_path()?);
 
         Ok(())
+    }
+
+    /// Device authorization flow: start, print the URL, poll, save the token.
+    async fn login_device(&self, server: Option<String>) -> Result<()> {
+        use std::time::{Duration, Instant};
+
+        let settings = Settings::new().unwrap_or_default();
+        let server_url = match server.or(settings.server.clone()) {
+            Some(s) => s,
+            None => {
+                return Err(VtCliError::Auth(
+                    "server URL required for --device: pass --server <URL>".to_string(),
+                ))
+            }
+        };
+        let base = server_url.trim_end_matches('/').to_string();
+        let http = reqwest::Client::new();
+
+        let start: serde_json::Value = http
+            .post(format!("{base}/api/device/start"))
+            .json(&serde_json::json!({}))
+            .send()
+            .await
+            .map_err(|e| VtCliError::Auth(format!("device start failed: {e}")))?
+            .error_for_status()
+            .map_err(|e| VtCliError::Auth(format!("device start failed: {e}")))?
+            .json()
+            .await
+            .map_err(|e| VtCliError::Auth(format!("device start response: {e}")))?;
+
+        let code = start
+            .get("code")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| VtCliError::Auth("device start: no code in response".to_string()))?
+            .to_string();
+        let uri = start
+            .get("verification_uri")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| {
+                VtCliError::Auth("device start: no verification_uri in response".to_string())
+            })?
+            .to_string();
+        let interval = start.get("interval").and_then(|v| v.as_u64()).unwrap_or(3);
+        let expires_in = start
+            .get("expires_in")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(600);
+
+        // The URL must be on its own line: WorkBuddy extracts it from stdout.
+        println!("{uri}");
+        eprintln!("Open the URL above and approve this device; waiting for approval...");
+
+        let deadline = Instant::now() + Duration::from_secs(expires_in);
+        loop {
+            if Instant::now() >= deadline {
+                return Err(VtCliError::Auth("device authorization timed out".to_string()));
+            }
+            tokio::time::sleep(Duration::from_secs(interval.max(1))).await;
+
+            let resp = http
+                .post(format!("{base}/api/device/token"))
+                .json(&serde_json::json!({ "code": code }))
+                .send()
+                .await
+                .map_err(|e| VtCliError::Auth(format!("device poll failed: {e}")))?;
+
+            if resp.status() == reqwest::StatusCode::ACCEPTED {
+                continue;
+            }
+            if !resp.status().is_success() {
+                let status = resp.status();
+                let body = resp.text().await.unwrap_or_default();
+                return Err(VtCliError::Auth(format!(
+                    "device authorization failed ({status}): {body}"
+                )));
+            }
+
+            let body: serde_json::Value = resp
+                .json()
+                .await
+                .map_err(|e| VtCliError::Auth(format!("device token response: {e}")))?;
+            let token = body
+                .get("token")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| VtCliError::Auth("device token: no token in response".to_string()))?
+                .to_string();
+            let user_id = body
+                .get("user")
+                .and_then(|u| u.get("id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+
+            mutate_config_file(|root| {
+                root["server"] = serde_yaml::Value::String(server_url.clone());
+                root["token"] = serde_yaml::Value::String(token);
+                root["default_user_id"] = serde_yaml::Value::String(user_id);
+            })?;
+            eprintln!("Login successful!");
+            eprintln!("Configuration saved to {:?}", Settings::config_path()?);
+            return Ok(());
+        }
     }
 
     async fn status(&self) -> Result<()> {
