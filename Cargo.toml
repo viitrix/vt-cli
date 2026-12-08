@@ -3,6 +3,7 @@ name = "vt-cli"
 version = "0.1.0"
 edition = "2021"
 description = "CLI tool for VT machine learning training platform"
+license = "Apache-2.0"
 authors = ["Li Zhiguang <lizhiguang@viitrix.com>"]
 
 [dependencies]

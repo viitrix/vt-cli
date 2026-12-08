@@ -60,4 +60,4 @@ To cut a release: `git tag v0.1.0 && git push origin v0.1.0`.
 
 ## License
 
-Proprietary. See [LICENSE](LICENSE).
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
