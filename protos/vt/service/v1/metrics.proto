@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package vt.service.v1;
+
+import "vt/service/v1/common.proto";
+
+// Metrics service handles training metrics queries
+service MetricsService {
+  rpc GetJobMetrics(GetJobMetricsRequest) returns (MetricsResponse);
+  rpc GetLatestMetrics(GetLatestMetricsRequest) returns (LatestMetricsResponse);
+}
+
+message GetJobMetricsRequest {
+  string job_id = 1;
+}
+
+message MetricsResponse {
+  bool success = 1;
+  repeated MetricPoint data = 2;
+}
+
+message MetricPoint {
+  int32 epoch = 1;
+  float loss = 2;
+  optional float accuracy = 3;
+  optional float precision = 4;
+  optional float recall = 5;
+  optional float f1 = 6;
+  int64 timestamp = 7;
+  optional float val_loss = 8;
+  optional float lr = 9;
+  optional float cls_loss = 10;
+  optional float reg_loss = 11;
+  optional int32 total_epochs = 12;
+  optional int64 eta_seconds = 13;
+}
+
+message GetLatestMetricsRequest {
+  string job_id = 1;
+}
+
+message LatestMetricsResponse {
+  bool success = 1;
+  MetricPoint data = 2;
+}

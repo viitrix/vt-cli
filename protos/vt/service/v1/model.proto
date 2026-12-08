@@ -1,0 +1,544 @@
+syntax = "proto3";
+
+package vt.service.v1;
+
+import "google/protobuf/struct.proto";
+import "vt/service/v1/common.proto";
+
+// Model service handles model management, versions, training, and deployment
+service ModelService {
+  // Model CRUD
+  rpc CreateModel(ModelCreateRequest) returns (IdResponse);
+  rpc ListModels(ListModelsRequest) returns (ModelListResponse);
+  rpc GetModel(GetModelRequest) returns (ModelResponse);
+  rpc UpdateModel(ModelUpdateRequest) returns (MessageResponse);
+  rpc DeleteModel(DeleteModelRequest) returns (MessageResponse);
+
+  // Model type and meta
+  rpc GetPretrainedModels(Empty) returns (PretrainedModelListResponse);
+  rpc GetSupportedTypes(Empty) returns (SupportedTypesResponse);
+  rpc GetDataExpansions(ModelTypeRequest) returns (DataExpansionsResponse);
+  rpc GetDeployModes(ModelTypeRequest) returns (DeployModesResponse);
+
+  // GPU/Resources
+  rpc GetIdleGpus(Empty) returns (GpuInfoResponse);
+  rpc GetResourcesMonitor(Empty) returns (ResourcesMonitorResponse);
+
+  // Version management
+  rpc ListVersions(ListVersionsRequest) returns (VersionListResponse);
+  rpc GetModelVersions(GetModelVersionsRequest) returns (VersionListResponse);
+  rpc GetVersion(GetVersionRequest) returns (VersionDetailResponse);
+  rpc CreateVersion(CreateVersionRequest) returns (VersionDetailResponse);
+  rpc ReleaseVersion(ReleaseVersionRequest) returns (MessageResponse);
+  rpc ApproveVersion(ApproveVersionRequest) returns (MessageResponse);
+  rpc DownloadVersion(DownloadVersionRequest) returns (DownloadUrlResponse);
+  rpc DeleteVersion(DeleteVersionRequest) returns (MessageResponse);
+  rpc DownloadSdk(DownloadSdkRequest) returns (DownloadSdkResponse);
+
+  // Training
+  rpc StartTraining(StartTrainingRequest) returns (TrainingJobSubmitResponse);
+  rpc GetTrainingInfo(GetTrainingInfoRequest) returns (TrainingInfoResponse);
+  rpc GetTrainingErrors(GetTrainingErrorsRequest) returns (TrainingErrorsResponse);
+  rpc GetTrainingCurve(GetTrainingCurveRequest) returns (TrainingCurveResponse);
+
+  // Review
+  rpc GetVersionReviews(GetVersionReviewsRequest) returns (ReviewListResponse);
+  rpc AddVersionReview(AddVersionReviewRequest) returns (IdResponse);
+
+  // Verification
+  rpc VerifyVersion(VerifyVersionRequest) returns (MessageResponse);
+
+  // Compare multiple model versions, returning version info, per-version
+  // metadata, and per-label AP/data counts for chart rendering.
+  rpc CompareVersions(CompareVersionsRequest) returns (CompareVersionsResponse);
+
+  // Auto-annotation: discover a model's output class names for label mapping.
+  rpc GetModelLabels(GetModelLabelsRequest) returns (GetModelLabelsResponse);
+}
+
+// === Model messages ===
+
+// === Model labels (auto-annotation) ===
+
+message GetModelLabelsRequest {
+  string model_id = 1;
+  optional int32 is_pretrained = 2;
+}
+
+message GetModelLabelsResponse {
+  bool success = 1;
+  repeated string labels = 2;
+}
+
+message ModelData {
+  string id = 1;
+  string modelname = 2;
+  int32 modeltype = 3;
+  string framework = 4;
+  string origin = 5;
+  optional string description = 6;
+  optional int64 created_at = 7;
+  optional int64 updated_at = 8;
+  repeated ModelVersionData modelversions = 9;
+  optional int32 newversion = 10;
+  optional string model_type_name = 11;
+  optional int32 ispreset = 12;
+}
+
+message ModelResponse {
+  bool success = 1;
+  ModelData data = 2;
+}
+
+message ModelListResponse {
+  bool success = 1;
+  repeated ModelData data = 2;
+  PaginationMeta pagination = 3;
+}
+
+message ListModelsRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+  optional string modelname = 3;
+  optional int32 modeltype = 4;
+  optional int32 showversion = 5;
+  optional string sort_by = 6;
+  optional string sort_order = 7;
+}
+
+message GetModelRequest {
+  string model_id = 1;
+}
+
+message ModelCreateRequest {
+  string modelname = 1;
+  int32 modeltype = 2;
+  string framework = 3;
+  string origin = 4;
+  optional string description = 5;
+}
+
+message ModelUpdateRequest {
+  string model_id = 1;
+  optional string modelname = 2;
+  optional string description = 3;
+}
+
+message DeleteModelRequest {
+  string model_id = 1;
+}
+
+// === Meta/types ===
+
+message ModelTypeRequest {
+  optional int32 modeltype = 1;
+  optional string model_id = 2;
+}
+
+message PretrainedModelData {
+  string name = 1;
+  string type = 2;
+  string framework = 3;
+  optional string url = 4;
+}
+
+message PretrainedModelListResponse {
+  bool success = 1;
+  repeated PretrainedModelData data = 2;
+}
+
+message SupportedTypeData {
+  int32 code = 1;
+  string name = 2;
+  string description = 3;
+}
+
+message SupportedTypesResponse {
+  bool success = 1;
+  repeated SupportedTypeData data = 2;
+}
+
+message DataExpansionData {
+  string name = 1;
+  string description = 2;
+}
+
+message DataExpansionsResponse {
+  bool success = 1;
+  repeated DataExpansionData data = 2;
+}
+
+message DeployModeData {
+  string name = 1;
+  string description = 2;
+}
+
+message DeployModesResponse {
+  bool success = 1;
+  repeated DeployModeData data = 2;
+}
+
+// === GPU/Resources ===
+
+message GpuInfo {
+  string id = 1;
+  string name = 2;
+  int64 memory_total = 3;
+  int64 memory_used = 4;
+  optional string status = 5;
+}
+
+message GpuInfoResponse {
+  bool success = 1;
+  repeated GpuInfo data = 2;
+}
+
+message ResourcesMonitorResponse {
+  bool success = 1;
+  ResourcesMonitorData data = 2;
+}
+
+message ResourcesMonitorData {
+  repeated GpuInfo gpus = 1;
+  optional float cpu_usage = 2;
+  optional float memory_usage = 3;
+  optional int32 cpu_count = 4;
+  optional int64 memory_size = 5;
+  optional int64 disk_size = 6;
+  optional float disk_usage = 7;
+}
+
+// === Version messages ===
+
+// Lightweight version data embedded in ModelData
+message ModelVersionData {
+  string versionid = 1;
+  int32 version = 2;
+  string versionname = 3;
+  int32 trainstatus = 4;
+  int32 releasestatus = 5;
+  optional float precission = 6;
+  optional float ap = 7;
+  optional int32 modelassess = 8;
+  optional int64 finishtime = 9;
+  optional int32 trainprocess = 10;
+  optional int32 origin = 11;
+  optional int32 isvisualdebug = 12;
+  optional string deploymode = 13;
+  optional string error_info = 14;
+  optional string net = 15;
+  optional string workflow_json = 16;
+  optional string deploymodename = 17;
+}
+
+message VersionData {
+  string id = 1;
+  string model_id = 2;
+  string version = 3;
+  string status = 4;
+  optional string description = 5;
+  optional int64 created_at = 6;
+  optional int64 updated_at = 7;
+  optional bool is_released = 8;
+  optional bool is_verified = 9;
+  // Fields for deploy page (populated when releaseonly=1)
+  optional string versionid = 10;
+  optional string modelname = 11;
+  optional int32 modeltype = 12;
+  optional string deploymode = 13;
+  optional int64 finishtime = 14;
+  optional string extra_json = 15;
+}
+
+message VersionDetailResponse {
+  bool success = 1;
+  VersionDetailData data = 2;
+}
+
+message VersionDetailData {
+  string id = 1;
+  string model_id = 2;
+  string version = 3;
+  string status = 4;
+  optional string description = 5;
+  optional int64 created_at = 6;
+  optional int64 updated_at = 7;
+  optional bool is_released = 8;
+  optional bool is_verified = 9;
+  optional TrainingJobData training_job = 10;
+  repeated ReviewData reviews = 11;
+
+  // Legacy fields for model detail page
+  optional string versionid = 12;
+  optional string versionname = 13;
+  optional string modelname = 14;
+  optional int32 modeltype = 15;
+  optional string modeltypename = 16;
+  optional int64 model_size = 17;
+  optional string deploymode = 18;
+  optional string deploymodename = 19;
+  optional string net = 20;
+  optional string nettypename = 21;
+  optional int64 trainingduration = 22;
+  optional int64 finishtime = 23;
+  optional int32 trainstatus = 24;
+  optional int32 releasestatus = 25;
+  optional int32 trainprocess = 26;
+  optional int32 origin = 27;
+  optional float precission = 28;
+  optional float ap = 29;
+  optional int32 modelassess = 30;
+  optional string oaldataset = 31;
+  optional string error_info = 32;
+  optional int32 isvisualdebug = 33;
+  optional int32 specificdeploy = 34;
+  // Canonical deploy target derived from (deploymode, specificdeploy);
+  // UNSPECIFIED for legacy/unknown pairs.
+  optional TargetDevice target_device = 40;
+  // JSON-encoded complex fields (dicts/lists that can't be scalar proto fields)
+  optional string ap_json = 35;
+  optional string precission_json = 36;
+  optional string recall_json = 37;
+  optional string workflow_json = 38;
+  optional int64 starttime = 39;
+}
+
+message VersionListResponse {
+  bool success = 1;
+  repeated VersionData data = 2;
+  PaginationMeta pagination = 3;
+}
+
+message ListVersionsRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+  optional int32 releaseonly = 3;
+  // Filter versions by model type (1100 classify / 1200 detect / 1300 segment / ...).
+  // Mirrors ListModelsRequest.modeltype. Omitted = all types (e.g. deploy list).
+  optional int32 modeltype = 4;
+}
+
+message GetModelVersionsRequest {
+  string model_id = 1;
+}
+
+message GetVersionRequest {
+  string model_id = 1;
+  string version_id = 2;
+}
+
+message CreateVersionRequest {
+  string model_id = 1;
+  optional string description = 2;
+}
+
+message ReleaseVersionRequest {
+  string version_id = 1;
+}
+
+message ApproveVersionRequest {
+  string version_id = 1;
+  optional string comment = 2;
+  optional bool approved = 3;
+}
+
+message DownloadVersionRequest {
+  string version_id = 1;
+}
+
+message DownloadUrlResponse {
+  bool success = 1;
+  string url = 2;
+}
+
+// === Training messages ===
+
+message TrainingStartRequest {
+  string model_id = 1;
+  string version_id = 2;
+  optional TrainingJobConfig config = 3;
+}
+
+// The deployment target a training run produces an artifact for. The single
+// enum is the canonical contract; the legacy (deploymode, specificdeploy)
+// pair remains the storage format and is derived from this where present.
+// ZN16 = MLU220 (Cambricon), ZN04 = AX630A (Axera), GPU = server.
+enum TargetDevice {
+  TARGET_DEVICE_UNSPECIFIED = 0;
+  TARGET_DEVICE_ZN16 = 1;
+  TARGET_DEVICE_ZN04 = 2;
+  TARGET_DEVICE_GPU = 3;
+}
+
+message TrainingJobConfig {
+  optional int32 epochs = 1;
+  optional int32 batch_size = 2;
+  optional float learning_rate = 3;
+  optional string optimizer = 4;
+  optional string dataset_version_id = 5;
+  optional string pretrained_model = 6;
+  map<string, string> extra = 7;
+  // Canonical deploy target. When set it overrides the legacy
+  // deploymode/specificdeploy entries in extra; when unset the extra pair is
+  // used as before.
+  optional TargetDevice target_device = 8;
+}
+
+message TrainingJobSubmitResponse {
+  bool success = 1;
+  string job_id = 2;
+  string message = 3;
+}
+
+message StartTrainingRequest {
+  string model_id = 1;
+  string version_id = 2;
+  TrainingJobConfig config = 3;
+}
+
+message GetTrainingInfoRequest {
+  string model_id = 1;
+  string version_id = 2;
+}
+
+message TrainingInfoResponse {
+  bool success = 1;
+  TrainingInfoData data = 2;
+}
+
+message TrainingInfoData {
+  TrainingJobData job = 1;
+  optional string config = 2;
+  optional float progress = 3;
+}
+
+message GetTrainingErrorsRequest {
+  string model_id = 1;
+  string version_id = 2;
+  optional string label = 3;
+  optional int32 page = 4;
+  optional int32 page_size = 5;
+}
+
+message EvalErrorData {
+  string imgpath = 1;
+  optional string filename = 2;
+  optional string originclassify = 3;
+  optional string evalclassify = 4;
+  optional string originbox = 5;
+  optional string evalbox = 6;
+}
+
+message TrainingErrorsResponse {
+  bool success = 1;
+  repeated EvalErrorData errors = 2;
+  PaginationMeta pagination = 3;
+}
+
+message GetTrainingCurveRequest {
+  string model_id = 1;
+  string version_id = 2;
+}
+
+message TrainingCurveResponse {
+  bool success = 1;
+  repeated CurvePoint data = 2;
+  string curve_type = 3;   // e.g. "PR", "loss"
+  string xlabel = 4;       // e.g. "召回率", "Epoch"
+  string ylabel = 5;       // e.g. "精准率", "Loss"
+  optional float xmax = 6;
+  optional float ymax = 7;
+}
+
+message CurvePoint {
+  int32 epoch = 1;
+  float train_loss = 2;
+  float val_loss = 3;
+  optional float train_accuracy = 4;
+  optional float val_accuracy = 5;
+}
+
+// === Review messages ===
+
+message ReviewData {
+  string id = 1;
+  string version_id = 2;
+  string user_id = 3;
+  optional string username = 4;
+  optional string comment = 5;
+  optional int32 rating = 6;
+  optional int64 created_at = 7;
+}
+
+message ReviewListResponse {
+  bool success = 1;
+  repeated ReviewData data = 2;
+}
+
+message GetVersionReviewsRequest {
+  string model_id = 1;
+  string version_id = 2;
+}
+
+message AddVersionReviewRequest {
+  string model_id = 1;
+  string version_id = 2;
+  optional string comment = 3;
+  optional int32 rating = 4;
+}
+
+// === Verify ===
+
+message VerifyVersionRequest {
+  string model_id = 1;
+  string version_id = 2;
+  bytes test_data = 3;
+}
+
+// === Delete version ===
+
+message DeleteVersionRequest {
+  string model_id = 1;
+  repeated string version_ids = 2;
+}
+
+// === Download SDK ===
+
+message DownloadSdkRequest {
+  string version_id = 1;
+  optional string download_type = 2;
+}
+
+message DownloadSdkResponse {
+  bool success = 1;
+  optional string url = 2;
+  optional string filename = 3;
+  optional string error = 4;
+  // Network architecture of the model version (e.g. "yolov8s-cls"), used by
+  // download consumers to build the inference config for the package.
+  optional string net = 5;
+}
+
+// === Compare versions ===
+
+message CompareVersionsRequest {
+  string model_id = 1;
+  // Comma-separated list of version IDs to compare.
+  string compare_version_id = 2;
+}
+
+message CompareVersionsResponse {
+  bool success = 1;
+  // Optional human-readable error message when the versions could not be
+  // loaded (e.g. unknown model, missing version). Empty on success.
+  string message = 2;
+  // General model metadata (name, type, last update time, ...). Empty struct
+  // when the model cannot be found.
+  google.protobuf.Struct version_info = 3;
+  // Per-version metadata: training duration, deploy mode, net type, model
+  // size, reasoning speed, ...
+  repeated google.protobuf.Struct compare_info = 4;
+  // Per-label AP and image counts grouped by version, used for the
+  // bar/pie chart rendering on the compare result page.
+  repeated google.protobuf.Struct compare_ap_num = 5;
+}

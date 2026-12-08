@@ -1,0 +1,203 @@
+syntax = "proto3";
+
+package vt.service.v1;
+
+import "vt/service/v1/common.proto";
+
+// Dataset service handles dataset CRUD, versions, export, and auto-labeling
+service DatasetService {
+  // Dataset CRUD
+  rpc CreateDataset(DatasetCreateRequest) returns (IdResponse);
+  rpc ListDatasets(ListDatasetsRequest) returns (DatasetListResponse);
+  rpc GetDataset(GetDatasetRequest) returns (DatasetResponse);
+  rpc UpdateDataset(DatasetUpdateRequest) returns (MessageResponse);
+  rpc DeleteDataset(DeleteDatasetRequest) returns (MessageResponse);
+
+  // Version management
+  rpc CreateVersion(DatasetVersionCreateRequest) returns (IdResponse);
+  rpc ListVersions(ListDatasetVersionsRequest) returns (DatasetVersionListResponse);
+  rpc GetVersion(GetDatasetVersionRequest) returns (DatasetVersionResponse);
+  rpc DeleteVersion(DeleteDatasetVersionRequest) returns (MessageResponse);
+  rpc ReleaseVersion(ReleaseDatasetVersionRequest) returns (MessageResponse);
+
+  // Export and auto-label
+  rpc ExportDataset(ExportDatasetRequest) returns (ExportResponse);
+  rpc StartAutoLabel(StartAutoLabelRequest) returns (AutoLabelStartedResponse);
+  rpc StopAutoLabel(StopAutoLabelRequest) returns (MessageResponse);
+}
+
+// === Dataset messages ===
+
+message DatasetData {
+  string id = 1;
+  optional string datacenter_id = 2;
+  string name = 3;
+  int32 scene = 4;
+  int32 label_type = 5;
+  optional string description = 6;
+  optional int32 image_count = 7;
+  optional int32 labeled_count = 8;
+  optional int64 created_at = 9;
+  optional int64 updated_at = 10;
+  // Embedded version data for frontend display (labeltaskidlist in MongoDB)
+  repeated DatasetVersionData versions = 11;
+}
+
+message DatasetResponse {
+  bool success = 1;
+  DatasetData data = 2;
+}
+
+message DatasetListResponse {
+  bool success = 1;
+  repeated DatasetData data = 2;
+  PaginationMeta pagination = 3;
+}
+
+message ListDatasetsRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+  optional string name = 3;
+  optional int32 scene = 4;
+  optional int32 label_type = 5;
+  optional string sort_by = 6;   // "name", "time" (default: "time")
+  optional string sort_order = 7; // "asc" or "desc" (default: "desc")
+}
+
+message GetDatasetRequest {
+  string dataset_id = 1;
+}
+
+message DatasetCreateRequest {
+  string name = 1;
+  int32 scene = 2;
+  int32 label_type = 3;
+  optional string description = 4;
+}
+
+message DatasetUpdateRequest {
+  string dataset_id = 1;
+  optional string name = 2;
+  optional string description = 3;
+}
+
+message DeleteDatasetRequest {
+  string dataset_id = 1;
+}
+
+// === Dataset Version messages ===
+
+message DatasetVersionData {
+  string id = 1;
+  string dataset_id = 2;
+  string name = 3;
+  optional string description = 4;
+  optional bool is_released = 5;
+  optional int32 image_count = 6;
+  optional int64 created_at = 7;
+  optional int64 updated_at = 8;
+  optional int32 label_type = 9;
+  optional int32 labeled_count = 10;
+  optional int32 test_count = 11;
+  optional int32 clean_count = 12;
+  optional int32 label_count = 13;
+  // Release workflow state: 1=未发布, 2=待审核, 3=已发布, 4=已驳回.
+  optional int32 status = 14;
+  // Latest workflow audit entry (last item of the label-task workflow).
+  optional string audit_user = 15;
+  optional string audit_role = 16;
+  optional int64 audit_time = 17;
+  optional string audit_desc = 18;
+  // Auto-label run state: 5=自动标注中, 6=自动标注完成, 7=自动标注失败.
+  optional int32 run_status = 19;
+  // Auto-label progress: processed count / total to process.
+  optional int32 resolved_count = 20;
+  optional int32 dispose_data_num = 21;
+  // Real on-disk base directory of the version.  Admin-only: filled only when
+  // the caller's user_type == 0, left unset for everyone else.
+  optional string storage_path = 22;
+}
+
+message DatasetVersionResponse {
+  bool success = 1;
+  DatasetVersionData data = 2;
+}
+
+message DatasetVersionListResponse {
+  bool success = 1;
+  repeated DatasetVersionData data = 2;
+  PaginationMeta pagination = 3;
+}
+
+message DatasetVersionCreateRequest {
+  string dataset_id = 1;
+  string name = 2;
+  optional string description = 3;
+  optional bool inherit_from_latest = 4;
+}
+
+message ListDatasetVersionsRequest {
+  string dataset_id = 1;
+  int32 page = 2;
+  int32 page_size = 3;
+}
+
+message GetDatasetVersionRequest {
+  string dataset_id = 1;
+  string version_id = 2;
+}
+
+message DeleteDatasetVersionRequest {
+  string dataset_id = 1;
+  string version_id = 2;
+}
+
+message ReleaseDatasetVersionRequest {
+  string dataset_id = 1;
+  string version_id = 2;
+  // Release action: 2=申请发布(待审核), 3=审核通过, 4=审核驳回. Default 2.
+  optional int32 status = 3;
+  // Audit trail for the workflow entry (approver/rejecter identity and reason).
+  optional string audit_user = 4;
+  optional string audit_role = 5;
+  optional string audit_desc = 6;
+}
+
+// === Export messages ===
+
+message ExportDatasetRequest {
+  string dataset_id = 1;
+  optional string version_id = 2;
+  optional string format = 3;
+  // SP4 (2026-08-29): include boxes with attrs.ignore=true in the export.
+  // Default false (filter them out — this is a behaviour change vs pre-SP4,
+  // which exported every box; see spec §8 "后端导出过滤").
+  optional bool include_ignore = 4;
+}
+
+message ExportResponse {
+  bool success = 1;
+  string download_url = 2;
+  // SP4: count of boxes skipped due to attrs.ignore=true (0 when
+  // include_ignore=true or when no boxes were flagged).
+  optional int32 ignored_box_count = 3;
+}
+
+// === Auto-label messages ===
+
+message StartAutoLabelRequest {
+  string dataset_id = 1;
+  string model_id = 2;
+  optional int32 is_pretrained = 3;
+  optional LabelMapping label_mapping = 4;
+}
+
+message StopAutoLabelRequest {
+  string dataset_id = 1;
+}
+
+message AutoLabelStartedResponse {
+  bool success = 1;
+  string task_id = 2;
+  string message = 3;
+}

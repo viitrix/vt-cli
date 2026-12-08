@@ -1,0 +1,8 @@
+[package]
+name = "inference-proto"
+version = "0.1.0"
+edition = "2021"
+description = "Inference proto definitions (proto files only)"
+
+[dependencies]
+# 无运行时依赖 - 仅提供 proto 文件路径

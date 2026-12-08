@@ -1,0 +1,128 @@
+syntax = "proto3";
+
+package vt.service.v1;
+
+import "vt/service/v1/common.proto";
+
+// Device service handles edge device management and authentication
+service DeviceService {
+  rpc CreateDevice(DeviceCreateRequest) returns (IdResponse);
+  rpc ListDevices(ListDevicesRequest) returns (DeviceListResponse);
+  rpc GetDevice(GetDeviceRequest) returns (DeviceResponse);
+  rpc UpdateDevice(DeviceUpdateRequest) returns (MessageResponse);
+  rpc DeleteDevice(DeleteDeviceRequest) returns (MessageResponse);
+  rpc Heartbeat(HeartbeatRequest) returns (MessageResponse);
+  rpc LoginDevice(DeviceLoginRequest) returns (DeviceLoginResponse);
+  rpc LogoutDevice(LogoutDeviceRequest) returns (MessageResponse);
+  rpc TokenLoginDevice(TokenLoginRequest) returns (DeviceLoginResponse);
+  rpc UpdateDeviceStatus(DeviceStatusRequest) returns (MessageResponse);
+  // Records a firmware version observed on the device. Separate from
+  // UpdateDevice because this is a measurement, not an operator edit.
+  rpc ReportDeviceFirmware(ReportFirmwareRequest) returns (MessageResponse);
+}
+
+message DeviceData {
+  string id = 1;
+  string name = 2;
+  string type = 3;
+  optional string description = 4;
+  optional string status = 5;
+  optional int64 last_seen = 6;
+  optional int64 created_at = 7;
+  optional int64 updated_at = 8;
+  // LAN address of the box (IP or hostname), e.g. "192.168.1.20". The
+  // platform resolves a push target through this: ve-cli only understands
+  // host:port and has no device-id mapping of its own (spec §5.2).
+  optional string address = 9;
+  // Serial number as recorded by an operator; compared against what the device
+  // itself reports before a push is trusted (spec §5.2).
+  optional string sn = 10;
+  // MAC address as recorded by an operator; compared against what the device
+  // itself reports before a push is trusted (spec §5.2).
+  optional string mac = 11;
+  // Last firmware version OBSERVED on the device (ReportDeviceFirmware),
+  // never operator-entered.
+  optional string firmware_version = 12;
+  optional int64 firmware_checked_at = 13;
+}
+
+message DeviceResponse {
+  bool success = 1;
+  DeviceData data = 2;
+}
+
+message DeviceListResponse {
+  bool success = 1;
+  repeated DeviceData data = 2;
+  PaginationMeta pagination = 3;
+}
+
+message ListDevicesRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+  optional string name = 3;
+  optional string type = 4;
+  optional string status = 5;
+}
+
+message GetDeviceRequest {
+  string device_id = 1;
+}
+
+message DeviceCreateRequest {
+  string name = 1;
+  string type = 2;
+  optional string description = 3;
+  // LAN address the platform should push firmware to.
+  optional string address = 4;
+}
+
+message DeviceUpdateRequest {
+  string device_id = 1;
+  optional string name = 2;
+  optional string description = 3;
+  // LAN address the platform should push firmware to, e.g. "192.168.1.20".
+  optional string address = 4;
+  // Serial number of the box, as recorded by an operator (spec §5.2).
+  optional string sn = 5;
+  // MAC address of the box, as recorded by an operator (spec §5.2).
+  optional string mac = 6;
+}
+
+message DeleteDeviceRequest {
+  string device_id = 1;
+}
+
+message HeartbeatRequest {
+  string device_id = 1;
+  optional string status = 2;
+}
+
+message DeviceLoginRequest {
+  string device_id = 1;
+  string password = 2;
+}
+
+message DeviceLoginResponse {
+  bool success = 1;
+  string token = 2;
+  DeviceData device = 3;
+}
+
+message LogoutDeviceRequest {
+  string device_id = 1;
+}
+
+message TokenLoginRequest {
+  string token = 1;
+}
+
+message DeviceStatusRequest {
+  repeated string device_ids = 1;
+  string status = 2;
+}
+
+message ReportFirmwareRequest {
+  string device_id = 1;
+  string firmware_version = 2;
+}

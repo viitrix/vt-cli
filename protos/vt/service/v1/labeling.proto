@@ -1,0 +1,359 @@
+syntax = "proto3";
+
+package vt.service.v1;
+
+import "vt/service/v1/common.proto";
+
+// Labeling service handles labeling tasks, labels, and images
+service LabelingService {
+  // Task management
+  rpc GetTask(GetTaskRequest) returns (LabelTaskResponse);
+
+  // Label management
+  rpc ListLabels(ListLabelsRequest) returns (LabelsListResponse);
+  rpc CreateLabel(CreateLabelRequest) returns (IdResponse);
+  rpc UpdateLabel(UpdateLabelRequest) returns (MessageResponse);
+  rpc DeleteLabel(DeleteLabelRequest) returns (MessageResponse);
+  rpc ListAllLabels(ListAllLabelsRequest) returns (LabelsListResponse);
+
+  // Image management
+  rpc ListImages(ListImagesRequest) returns (ImageListResponse);
+  rpc GetImage(GetImageRequest) returns (ImageResponse);
+  rpc UpdateImage(UpdateImageRequest) returns (MessageResponse);
+  rpc CleanImages(CleanImagesRequest) returns (CountResponse);
+  rpc TestImage(TestImageRequest) returns (MessageResponse);
+  rpc MoveImages(MoveImagesRequest) returns (CountResponse);
+
+  // Auto-annotation (ADR-0005): run a model on one image and return the
+  // predicted boxes as AI suggestions. Pure inference — the server performs
+  // NO persistence; results enter the annotator session and reach storage
+  // only through the normal save path.
+  rpc AutoAnnotateImage(AutoAnnotateImageRequest) returns (AutoAnnotateImageResponse);
+
+  // Batch preannotation: create a run that walks the task's images,
+  // runs the model per image, and writes source:'ai' suggestions into each
+  // image's box_info. Get polls progress; Cancel stops a running job.
+  // Run state is persisted server-side (survives restarts; readable from
+  // any instance). One active run per task; platform-wide concurrency cap.
+  rpc CreatePreannotationRun(CreatePreannotationRunRequest) returns (CreatePreannotationRunResponse);
+  rpc GetPreannotationRun(GetPreannotationRunRequest) returns (GetPreannotationRunResponse);
+  rpc CancelPreannotationRun(CancelPreannotationRunRequest) returns (CancelPreannotationRunResponse);
+  // Recent runs of a task, newest first — powers the annotate-page status bar.
+  rpc ListRecentPreannotationRuns(ListRecentPreannotationRunsRequest) returns (ListRecentPreannotationRunsResponse);
+
+  // Per-task remembered pre-annotation config (model + label mapping +
+  // threshold + skip flag). Both the single-image and batch dialogs read it
+  // to prefill, and save it after a successful start.
+  rpc GetPreannotationConfig(GetPreannotationConfigRequest) returns (GetPreannotationConfigResponse);
+  rpc SavePreannotationConfig(SavePreannotationConfigRequest) returns (MessageResponse);
+
+  // Grounding models registered on vt-inference (e.g. model_id=locateanything).
+  // Preannotation UI merges these into the same model picker as trained versions.
+  rpc ListGroundingModels(ListGroundingModelsRequest) returns (ListGroundingModelsResponse);
+}
+
+// === Auto-annotation (per-image) ===
+
+message AutoAnnotateImageRequest {
+  string task_id = 1;
+  string image_id = 2;
+  string model_id = 3;
+  optional int32 is_pretrained = 4;
+  optional LabelMapping label_mapping = 5;
+  optional float conf_threshold = 6;
+  // Deprecated alias: "locateanything" selects the Infer grounding path.
+  // Prefer model_id = "locateanything" (same id vt-inference registers).
+  optional string source = 7;
+  // Deprecated: connection settings are owned by vt-inference YAML/env (D7).
+  // Station ignores these on the hot path; kept so old clients still parse.
+  optional LocateAnythingConfig locate_anything = 8;
+}
+
+// Connection settings for the LocateAnything auto-annotation source: an
+// OpenAI-compatible chat-completions HTTP service that grounds free-text
+// classes in an image and returns box markup.
+message LocateAnythingConfig {
+  // Service root, e.g. "http://192.168.0.6:28088". The request goes to
+  // <base_url>/v1/chat/completions.
+  string base_url = 1;
+  // Bearer token sent as the Authorization header (optional).
+  string token = 2;
+  // Model name expected by the service, e.g. "locate".
+  string model = 3;
+}
+
+message AutoAnnotateImageResponse {
+  bool success = 1;
+  string message = 2;
+  repeated AnnotatedBox boxes = 3;
+}
+
+message LabelTaskData {
+  string id = 1;
+  string dataset_id = 2;
+  string name = 3;
+  optional string description = 4;
+  optional int32 image_count = 5;
+  optional int32 labeled_count = 6;
+  optional int64 created_at = 7;
+}
+
+message LabelTaskResponse {
+  bool success = 1;
+  LabelTaskData data = 2;
+}
+
+message GetTaskRequest {
+  string task_id = 1;
+}
+
+message LabelData {
+  string id = 1;
+  string task_id = 2;
+  string name = 3;
+  optional string color = 4;
+  optional int32 count = 5;
+}
+
+message LabelsListResponse {
+  bool success = 1;
+  repeated LabelData data = 2;
+}
+
+message ListLabelsRequest {
+  string task_id = 1;
+}
+
+message CreateLabelRequest {
+  string task_id = 1;
+  string name = 2;
+  optional string color = 3;
+}
+
+message UpdateLabelRequest {
+  string task_id = 1;
+  string label_id = 2;
+  optional string name = 3;
+  optional string color = 4;
+}
+
+message DeleteLabelRequest {
+  string task_id = 1;
+  string label_id = 2;
+}
+
+message ListAllLabelsRequest {
+  string task_id = 1;
+}
+
+message ImageData {
+  string id = 1;
+  string task_id = 2;
+  string filename = 3;
+  optional string status = 4;
+  optional int64 created_at = 5;
+  optional bool is_labeled = 6;  // True if image has been labeled
+  optional int32 label_id = 7;   // Primary label ID (for classification)
+  optional string image_url = 8; // URL to access the image file
+  optional int32 is_test = 9;
+  optional int32 is_clean = 10;
+  optional string box_info = 11; // JSON-encoded bounding box info for detection
+  // Absolute on-disk path of the sample.  Admin-only: filled only when the
+  // caller's user_type == 0, left unset for everyone else.
+  optional string filepath = 12;
+}
+
+message ImageResponse {
+  bool success = 1;
+  ImageData data = 2;
+}
+
+message ImageListResponse {
+  bool success = 1;
+  repeated ImageData data = 2;
+  PaginationMeta pagination = 3;
+}
+
+message ImageInfoResponse {
+  bool success = 1;
+  string url = 2;
+  int32 width = 3;
+  int32 height = 4;
+}
+
+message ListImagesRequest {
+  string task_id = 1;
+  int32 page = 2;
+  int32 page_size = 3;
+  optional string status = 4;
+  optional int32 label_id = 5;
+  optional int32 is_labeled = 6;
+  optional int32 is_test = 7;
+  optional int32 is_clean = 8;
+}
+
+message GetImageRequest {
+  string task_id = 1;
+  string image_id = 2;
+}
+
+message UpdateImageRequest {
+  string task_id = 1;
+  string image_id = 2;
+  optional string status = 3;
+}
+
+message CleanImagesRequest {
+  string task_id = 1;
+  repeated string image_ids = 2;
+}
+
+message TestImageRequest {
+  string task_id = 1;
+  string image_id = 2;
+}
+
+message MoveImagesRequest {
+  string task_id = 1;
+  repeated string image_ids = 2;
+  string target_task_id = 3;
+}
+
+// === Batch preannotation (W5) ===
+
+message CreatePreannotationRunRequest {
+  string task_id = 1;
+  string model_id = 2;
+  optional int32 is_pretrained = 3;
+  optional LabelMapping label_mapping = 4;
+  optional float conf_threshold = 5;
+  // Run scope: how many images to process. 0 or omitted = all images in task.
+  // Positive N = trial run limited to the first N images (still a real run;
+  // suggestions are persisted and can be accepted).
+  optional int32 limit = 6;
+  // When true, skip images that already have a formal annotation (any
+  // non-AI-suggestion box). Defaults to false (process every image).
+  optional bool skip_annotated = 7;
+  // Explicit image scope: when non-empty, the run processes only these image
+  // ids (unknown ids are ignored; total reflects the images actually found).
+  // Empty/omitted = whole task (unchanged behavior).
+  repeated string image_ids = 8;
+  // Deprecated alias for model_id = "locateanything". Prefer the model_id.
+  optional string source = 9;
+  optional LocateAnythingConfig locate_anything = 10;
+  // When true, suggestions the run writes are stored as formal boxes
+  // (AI metadata stripped) instead of review-needed source:'ai' entries.
+  // They then count as labeled and flow into training export without a
+  // manual accept step. Defaults to false.
+  optional bool auto_accept = 11;
+}
+
+message CreatePreannotationRunResponse {
+  bool success = 1;
+  string message = 2;
+  // Opaque run id for Get/Cancel.
+  string run_id = 3;
+}
+
+message GetPreannotationRunRequest {
+  string run_id = 1;
+}
+
+// 状态机：queued → running → done | cancelled | failed。
+// processed/total 随跑批推进；failed_images 记录单图失败数（不中断整批）。
+message GetPreannotationRunResponse {
+  bool success = 1;
+  string message = 2;
+  string status = 3; // queued | running | done | cancelled | failed
+  int32 processed = 4;
+  int32 total = 5;
+  int32 failed_images = 6;
+  int32 suggested = 7; // 写入的 AI 建议条目总数
+  string task_id = 8;  // owning task (echoed for status-bar consumers)
+  string model_id = 9;
+  // Human-readable reason when status == failed (batch-init failure).
+  string error_message = 10;
+}
+
+message CancelPreannotationRunRequest {
+  string run_id = 1;
+}
+
+message CancelPreannotationRunResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+// === Recent runs (annotate-page status bar) ===
+
+message ListRecentPreannotationRunsRequest {
+  string task_id = 1;
+  // Max summaries to return; server clamps to a small bound.
+  int32 limit = 2;
+}
+
+message PreannotationRunSummary {
+  string run_id = 1;
+  string task_id = 2;
+  string model_id = 3;
+  string status = 4; // queued | running | done | cancelled | failed
+  int32 processed = 5;
+  int32 total = 6;
+  int32 failed_images = 7;
+  int32 suggested = 8;
+  string error_message = 9;
+  int64 created_at = 10; // epoch ms
+}
+
+message ListRecentPreannotationRunsResponse {
+  bool success = 1;
+  string message = 2;
+  repeated PreannotationRunSummary runs = 3; // newest first
+}
+
+// === Per-task remembered pre-annotation config ===
+
+message TaskPreannotationConfig {
+  string task_id = 1;
+  string model_id = 2;
+  optional LabelMapping label_mapping = 3;
+  optional float conf_threshold = 4;
+  optional bool skip_annotated = 5;
+  // Remembered annotation source ("model" | "locateanything"); absent/empty
+  // keeps the historical model-inference behavior.
+  optional string source = 6;
+  // Remembered LocateAnything service settings (prefill for the dialog).
+  optional LocateAnythingConfig locate_anything = 7;
+  // Remembered auto-accept flag (strips AI metadata on write, §批量自动标注).
+  optional bool auto_accept = 8;
+}
+
+message GetPreannotationConfigRequest {
+  string task_id = 1;
+}
+
+message GetPreannotationConfigResponse {
+  bool success = 1;
+  string message = 2;
+  // Absent when the task has no remembered config yet.
+  optional TaskPreannotationConfig config = 3;
+}
+
+message SavePreannotationConfigRequest {
+  TaskPreannotationConfig config = 1;
+}
+
+message ListGroundingModelsRequest {}
+
+message GroundingModelInfo {
+  string id = 1;
+  string display_name = 2;
+  string version = 3;
+  string status = 4;
+}
+
+message ListGroundingModelsResponse {
+  bool success = 1;
+  string message = 2;
+  repeated GroundingModelInfo models = 3;
+}

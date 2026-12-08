@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package vt.service.v1;
+
+import "vt/service/v1/common.proto";
+
+// Event service handles real-time event streaming (replaces SSE)
+service EventService {
+  // Server-streaming: watch all events (browser clients)
+  rpc WatchEvents(WatchEventsRequest) returns (stream Event);
+
+  // Server-streaming: watch training events with optional filter (browser clients)
+  rpc WatchTrainingEvents(WatchTrainingEventsRequest) returns (stream TrainingEvent);
+
+  // Unary: training service reports progress to backend
+  rpc ReportTrainingProgress(ReportTrainingProgressRequest) returns (ReportTrainingProgressResponse);
+
+  // Unary: training service reports status change to backend
+  rpc ReportTrainingStatus(ReportTrainingStatusRequest) returns (ReportTrainingStatusResponse);
+}
+
+message WatchEventsRequest {
+  optional string device_id = 1;
+}
+
+message Event {
+  string id = 1;
+  string type = 2;
+  string source = 3;
+  optional string data = 4;
+  int64 timestamp = 5;
+}
+
+message WatchTrainingEventsRequest {
+  optional string model_version_id = 1;
+  repeated string job_ids = 2;
+}
+
+message TrainingEvent {
+  string id = 1;
+  string job_id = 2;
+  string type = 3;  // training.progress, training.status, training.complete, training.error
+  optional string message = 4;
+  optional float progress = 5;
+  int64 timestamp = 6;
+  optional int32 current_epoch = 7;
+  optional int32 total_epochs = 8;
+  optional float current_loss = 9;
+  optional float learning_rate = 10;
+  optional float cls_loss = 11;
+  optional float reg_loss = 12;
+  optional int32 eta_seconds = 13;
+  optional string model_version_id = 14;
+  optional string status = 15;
+  optional string error_code = 16;
+}
+
+// Training service → Backend: progress report
+message ReportTrainingProgressRequest {
+  string job_id = 1;
+  string model_version_id = 2;
+  int32 current_epoch = 3;
+  int32 total_epochs = 4;
+  float progress = 5;
+  float current_loss = 6;
+  optional float learning_rate = 7;
+  optional float cls_loss = 8;
+  optional float reg_loss = 9;
+  optional int32 eta_seconds = 10;
+  optional string msg = 11;  // stage message (e.g. "数据准备中...", "评估中...")
+}
+
+message ReportTrainingProgressResponse {
+  bool success = 1;
+}
+
+// Training service → Backend: status change
+message ReportTrainingStatusRequest {
+  string job_id = 1;
+  string model_version_id = 2;
+  string status = 3;  // running, completed, failed, cancelled
+  optional string message = 4;
+  optional string error_code = 5;
+}
+
+message ReportTrainingStatusResponse {
+  bool success = 1;
+}

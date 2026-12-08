@@ -1,0 +1,114 @@
+syntax = "proto3";
+
+package vt.service.v1;
+
+// Pagination request for list operations
+message PaginationRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+}
+
+// Pagination metadata for list responses
+message PaginationMeta {
+  int32 total = 1;
+  int32 page = 2;
+  int32 page_size = 3;
+  int32 total_pages = 4;
+}
+
+// Empty message for operations without parameters
+message Empty {}
+
+// Simple message response
+message MessageResponse {
+  bool success = 1;
+  string message = 2;
+  // Optional JSON-encoded payload. Used by endpoints that need to return
+  // structured data alongside the success flag (e.g. model verification
+  // returns detection results here). Empty string when unused.
+  string data = 3;
+}
+
+// ID response for create operations
+message IdResponse {
+  bool success = 1;
+  string id = 2;
+}
+
+// Count response for bulk operations
+message CountResponse {
+  bool success = 1;
+  string message = 2;
+  int32 count = 3;
+}
+
+// Error detail for field-level errors
+message ErrorDetail {
+  string field = 1;
+  string message = 2;
+}
+
+// Error information
+message Error {
+  string code = 1;
+  string message = 2;
+  repeated ErrorDetail details = 3;
+}
+
+// Standard error response
+message ErrorResponse {
+  bool success = 1;
+  Error error = 2;
+}
+
+// Generic data response
+message DataResponse {
+  bool success = 1;
+  map<string, string> data = 2;
+}
+
+// Training job summary (shared across model and training services)
+message TrainingJobData {
+  string id = 1;
+  string model_version_id = 2;
+  string status = 3;
+  optional string config = 4;
+  optional int64 created_at = 5;
+  optional int64 started_at = 6;
+  optional int64 finished_at = 7;
+  optional string error_message = 8;
+}
+
+// Queue status (shared across model and training services)
+message QueueStatusResponse {
+  bool success = 1;
+  QueueStatusData data = 2;
+}
+
+message QueueStatusData {
+  int32 pending = 1;
+  int32 running = 2;
+  int32 completed = 3;
+  int32 failed = 4;
+}
+
+// Maps a model's output class names to the dataset's label vocabulary.
+// Used by auto-annotation (per-image and batch) so predictions are translated
+// into the dataset's labels before being written.
+message LabelMapping {
+  // model class name -> dataset label name
+  map<string, string> entries = 1;
+  // true: model classes absent from `entries` are auto-added as new dataset
+  // labels (CVAT-style "add missing"); false: they are dropped.
+  optional bool add_missing = 2;
+}
+
+// One predicted/annotated box in original-image pixel coords.
+// Matches the ManualTag BoxInfo shape ({id, label, pos, segmentation?}).
+message AnnotatedBox {
+  string id = 1;
+  string label = 2; // post-mapping dataset label name
+  float confidence = 3;
+  repeated float pos = 4; // [x1, y1, x2, y2]
+  repeated float segmentation = 5; // optional flat polygon [x1,y1,...]
+}

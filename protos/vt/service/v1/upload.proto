@@ -1,0 +1,74 @@
+syntax = "proto3";
+
+package vt.service.v1;
+
+import "vt/service/v1/common.proto";
+
+// Upload service handles chunked file uploads
+service UploadService {
+  rpc UploadChunk(UploadChunkRequest) returns (UploadChunkResponse);
+  rpc MergeChunks(MergeChunksRequest) returns (UploadCompleteResponse);
+  rpc DeleteUpload(DeleteUploadRequest) returns (MessageResponse);
+  rpc GetExampleFile(ExampleFileRequest) returns (ExampleFileResponse);
+  rpc ImportExisting(ImportExistingRequest) returns (IdResponse);
+  rpc ImportStream(ImportStreamRequest) returns (StreamImportResponse);
+}
+
+message UploadChunkRequest {
+  string upload_id = 1;
+  int32 chunk_index = 2;
+  int32 total_chunks = 3;
+  bytes data = 4;
+  optional string filename = 5;
+}
+
+message UploadChunkResponse {
+  bool success = 1;
+  string chunk_id = 2;
+  bool uploaded = 3;
+}
+
+message MergeChunksRequest {
+  string upload_id = 1;
+  string filename = 2;
+  int32 total_chunks = 3;
+  optional string dataset_id = 4;
+  optional string label_task_id = 5;
+  optional int32 label_type = 6;
+}
+
+message UploadCompleteResponse {
+  bool success = 1;
+  string file_id = 2;
+  string filename = 3;
+}
+
+message DeleteUploadRequest {
+  string upload_id = 1;
+}
+
+message ExampleFileRequest {
+  optional int32 label_type = 1;
+}
+
+message ExampleFileResponse {
+  bool success = 1;
+  string url = 2;
+  string filename = 3;
+}
+
+message ImportExistingRequest {
+  string path = 1;
+  optional string dataset_id = 2;
+}
+
+message ImportStreamRequest {
+  string stream_url = 1;
+  optional string dataset_id = 2;
+}
+
+message StreamImportResponse {
+  bool success = 1;
+  string message = 2;
+  optional string stream_url = 3;
+}

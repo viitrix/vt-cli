@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+package vt.service.v1;
+
+import "vt/service/v1/common.proto";
+
+// Training service (service backend) handles training job management
+service TrainingService {
+  rpc CreateTrainingJob(CreateTrainingJobRequest) returns (IdResponse);
+  rpc ListTrainingJobs(ListTrainingJobsRequest) returns (TrainingJobListResponse);
+  rpc GetTrainingJob(GetTrainingJobRequest) returns (TrainingJobResponse);
+  rpc CancelTrainingJob(CancelTrainingJobRequest) returns (MessageResponse);
+  rpc CancelTrainingJobByVersion(CancelTrainingJobByVersionRequest) returns (MessageResponse);
+  rpc RetryTrainingJob(RetryTrainingJobRequest) returns (MessageResponse);
+  rpc GetQueueStatus(Empty) returns (QueueStatusResponse);
+  rpc GetExportStatus(GetExportStatusRequest) returns (ExportStatusResponse);
+}
+
+message CreateTrainingJobRequest {
+  string model_version_id = 1;
+  optional string config = 2;  // JSON string
+}
+
+message TrainingJobResponse {
+  bool success = 1;
+  TrainingJobData data = 2;
+}
+
+message TrainingJobListResponse {
+  bool success = 1;
+  repeated TrainingJobData data = 2;
+  PaginationMeta pagination = 3;
+}
+
+message ListTrainingJobsRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+  optional string status = 3;
+  optional string model_version_id = 4;
+}
+
+message GetTrainingJobRequest {
+  string job_id = 1;
+}
+
+message CancelTrainingJobRequest {
+  string job_id = 1;
+}
+
+message CancelTrainingJobByVersionRequest {
+  string model_version_id = 1;
+}
+
+message RetryTrainingJobRequest {
+  string job_id = 1;
+}
+
+message GetExportStatusRequest {
+  string model_id = 1;
+  string version_id = 2;
+}
+
+message ExportStatusResponse {
+  bool success = 1;
+  ExportStatusData data = 2;
+}
+
+message ExportStatusData {
+  string status = 1;
+  optional string download_url = 2;
+  optional float progress = 3;
+}

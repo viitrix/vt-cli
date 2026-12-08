@@ -1,0 +1,146 @@
+syntax = "proto3";
+
+package vt.service.v1;
+
+import "vt/service/v1/common.proto";
+
+// PipelineService owns "requirement -> plan -> execute -> verify" pipelines.
+//
+// A plan is a *spec*, not a command list: each stage carries only a `kind`
+// plus JSON params, and the command actually executed is recorded on the
+// stage afterwards. This keeps a plan readable long after the CLI's flag
+// shapes have moved on, while still making every run replayable.
+service PipelineService {
+  rpc CreatePlan(CreatePlanRequest) returns (CreatePlanResponse);
+  rpc GetPlan(GetPlanRequest) returns (PlanResponse);
+  rpc ListPlans(ListPlansRequest) returns (PlanListResponse);
+  rpc ApprovePlan(ApprovePlanRequest) returns (MessageResponse);
+  rpc StartStage(StartStageRequest) returns (StageResponse);
+  rpc FinishStage(FinishStageRequest) returns (StageResponse);
+  rpc Heartbeat(PlanHeartbeatRequest) returns (MessageResponse);
+}
+
+// PlanStage is one unit of work. Stable scalars are typed; evolving
+// sub-structures travel as JSON strings so the plan schema can move without
+// breaking the wire contract (the same convention common.proto already uses
+// for MessageResponse.data).
+message PlanStage {
+  string stage_id = 1;            // "s1_probe", "s2_ingest", ...
+  string kind = 2;                // "video.probe", "dataset.ingest", ...
+  // Stored statuses ONLY. `stale` is deliberately absent: staleness is a
+  // plan-level, read-time flag (PlanData.stale) and is never written to a
+  // stage, so no stage can ever be observed `stale`. A session that dies
+  // mid-stage leaves its stage `running`; recovery is the explicit
+  // `stage-start --force` takeover. Do not add `stale` back here.
+  string status = 3;              // pending|running|waiting|done|blocked|failed|skipped
+  string params_json = 4;         // JSON object
+  string artifacts_json = 5;      // JSON object: produced ids (dataSetId, jobId, ...)
+  string gate_json = 6;           // JSON object: gate definition
+  string gate_result_json = 7;    // JSON object: gate outcome
+  string actual_command = 8;      // the command actually executed (audit trail)
+  string audit_json = 9;          // JSON object: output excerpt, --help deltas
+  string error = 10;              // raw backend error, verbatim
+  string owner = 11;              // who holds the stage lock
+  int64 started_at = 12;
+  int64 finished_at = 13;
+}
+
+message PlanData {
+  string plan_id = 1;
+  // Stored statuses ONLY -- exactly what the backend writes: `create_plan`
+  // stores `awaiting_approval`, `approve`/`claim_stage` store `running`, and
+  // `set_plan_status` stores what `derive_plan_status` returns. There is no
+  // `draft` and no `abandoned` state: nothing produces them, so advertising
+  // them here would promise a transition no caller can reach.
+  string status = 2;              // awaiting_approval|running|waiting_external|completed|failed
+  string requirement = 3;         // the user's natural-language requirement
+  string source_json = 4;         // {kind: file|rtsp, ref, sha256?}
+  string intent_json = 5;         // {task, classes}
+  string probe_json = 6;          // probe results (grounding hits, scene note)
+  string reuse_json = 7;          // {hit, model_id, version_id, reason}
+  string targets_json = 8;        // deployment targets
+  repeated PlanStage stages = 9;
+  string approved_by = 10;
+  int64 approved_at = 11;
+  int64 last_heartbeat = 12;
+  bool stale = 13;                // computed at read time, never stored
+  int64 created_at = 14;
+  int64 updated_at = 15;
+}
+
+message CreatePlanRequest {
+  string requirement = 1;
+  string source_json = 2;
+  string intent_json = 3;
+  string probe_json = 4;
+  string reuse_json = 5;
+  string targets_json = 6;
+  // JSON array of {stage_id, kind, params, gate}; every stage starts pending.
+  string stages_json = 7;
+}
+
+message CreatePlanResponse {
+  bool success = 1;
+  string plan_id = 2;
+  PlanData plan = 3;
+}
+
+message GetPlanRequest {
+  string plan_id = 1;
+}
+
+message PlanResponse {
+  bool success = 1;
+  PlanData data = 2;
+}
+
+message ListPlansRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+  optional string status = 3;
+}
+
+message PlanListResponse {
+  bool success = 1;
+  repeated PlanData data = 2;
+  PaginationMeta pagination = 3;
+}
+
+message ApprovePlanRequest {
+  string plan_id = 1;
+}
+
+message StartStageRequest {
+  string plan_id = 1;
+  string stage_id = 2;
+  optional string owner = 3;
+  bool force = 4;
+}
+
+message FinishStageRequest {
+  string plan_id = 1;
+  string stage_id = 2;
+  // done|waiting|blocked|failed|skipped
+  string status = 3;
+  optional string artifacts_json = 4;
+  optional string actual_command = 5;
+  optional string audit_json = 6;
+  optional string gate_result_json = 7;
+  optional string error = 8;
+}
+
+message StageResponse {
+  bool success = 1;
+  PlanStage data = 2;
+  // Stage-scoped secrets, present ONLY on the StartStage response and ONLY
+  // for stage kinds that need one (today: device.push). Deliberately not a
+  // PlanStage field: PlanStage is read back from storage on every get/list,
+  // and these must never be stored. JSON object, e.g.
+  // {"device_password": "..."} -- a JSON string for the same reason every
+  // other evolving sub-structure here is one.
+  optional string stage_secrets_json = 3;
+}
+
+message PlanHeartbeatRequest {
+  string plan_id = 1;
+}

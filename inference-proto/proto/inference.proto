@@ -1,0 +1,853 @@
+syntax = "proto3";
+package inference;
+
+// === Core Inference Service ===
+service InferenceService {
+  rpc Infer(InferRequest) returns (InferResponse);
+  rpc InferStream(stream InferStreamRequest) returns (stream InferStreamResponse);
+}
+
+// === Model Management Service ===
+service ModelService {
+  rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
+  rpc LoadModel(LoadModelRequest) returns (LoadModelResponse);
+  rpc LoadModelFromUrl(LoadFromUrlRequest) returns (LoadModelResponse);
+  rpc LoadFromVTServer(LoadFromVTServerRequest) returns (LoadModelResponse);
+  rpc UnloadModel(UnloadModelRequest) returns (UnloadModelResponse);
+  rpc ReloadModel(ReloadModelRequest) returns (LoadModelResponse);
+  rpc GetModelStatus(GetModelStatusRequest) returns (ModelStatusResponse);
+}
+
+// === Evaluation Service ===
+service EvalService {
+  rpc CreateEvalJob(CreateEvalRequest) returns (CreateEvalResponse);
+  rpc ListEvalJobs(ListEvalJobsRequest) returns (EvalJobListResponse);
+  rpc GetEvalJob(GetEvalJobRequest) returns (EvalJobResponse);
+  rpc GetEvalResult(GetEvalResultRequest) returns (EvalResultResponse);
+  rpc DeleteEvalJob(DeleteEvalJobRequest) returns (DeleteEvalJobResponse);
+  rpc DownloadEvalFile(DownloadEvalFileRequest) returns (stream EvalFileChunk);
+  rpc DownloadEvalAll(DownloadEvalAllRequest) returns (stream EvalFileChunk);
+}
+
+// === Tuning Service ===
+service TuningService {
+  rpc CreateTuningJob(CreateTuningRequest) returns (CreateTuningResponse);
+  rpc ListTuningJobs(ListTuningJobsRequest) returns (TuningJobListResponse);
+  rpc GetTuningJob(GetTuningJobRequest) returns (TuningJobResponse);
+  rpc DeleteTuningJob(DeleteTuningJobRequest) returns (DeleteTuningJobResponse);
+  rpc GetTuningStrategy(GetTuningStrategyRequest) returns (TuningStrategyResponse);
+}
+
+// === Streaming Service (WebSocket Replacement) ===
+service StreamService {
+  rpc CreateStream(CreateStreamRequest) returns (StreamResponse);
+  rpc ListStreams(ListStreamsRequest) returns (StreamListResponse);
+  rpc GetStream(GetStreamRequest) returns (StreamResponse);
+  rpc DeleteStream(DeleteStreamRequest) returns (DeleteStreamResponse);
+  rpc StartStream(StartStreamRequest) returns (StreamResponse);
+  rpc StopStream(StopStreamRequest) returns (StreamResponse);
+  rpc SubscribeStream(stream SubscribeRequest) returns (stream StreamResult);
+  rpc GetStreamResults(GetStreamResultsRequest) returns (GetStreamResultsResponse);
+}
+
+// === Workflow Service ===
+service WorkflowService {
+  rpc ExecuteWorkflow(ExecuteWorkflowRequest) returns (ExecuteWorkflowResponse);
+  rpc ValidateWorkflow(ValidateWorkflowRequest) returns (ValidateWorkflowResponse);
+  rpc ListBlocks(ListBlocksRequest) returns (ListBlocksResponse);
+}
+
+// === Specialized Model Service ===
+service SpecializedService {
+  rpc ClipEmbedImage(ClipImageRequest) returns (ClipEmbeddingResponse);
+  rpc ClipEmbedText(ClipTextRequest) returns (ClipEmbeddingResponse);
+  rpc ClipCompare(ClipCompareRequest) returns (ClipCompareResponse);
+  rpc SamSegment(SamSegmentRequest) returns (SamSegmentResponse);
+  rpc OcrRecognize(OcrRequest) returns (OcrResponse);
+}
+
+// === Health Check ===
+service HealthService {
+  rpc Health(HealthRequest) returns (HealthResponse);
+}
+
+// === Video Understanding Service ===
+service VideoUnderstandingService {
+  rpc AskVideo(AskVideoRequest) returns (AskVideoResponse);
+  rpc AskVideoStream(AskVideoRequest) returns (stream AskVideoChunk);
+  rpc SummarizeVideo(SummarizeVideoRequest) returns (SummarizeVideoResponse);
+  rpc QueryMemory(MemoryQueryRequest) returns (MemoryQueryResponse);
+}
+
+// === Inference Messages ===
+
+message InferRequest {
+  string model_id = 1;
+  bytes image_data = 2;
+  optional InferConfig config = 3;
+  optional string text_prompt = 4;  // 用于 open-set detection (如 Grounding DINO, YOLOE)
+}
+
+message InferConfig {
+  optional float conf_threshold = 1;
+  optional float iou_threshold = 2;
+  optional uint32 max_detections = 3;
+  repeated string classes = 4;
+  map<string, string> label_mapping = 5;
+}
+
+message InferResponse {
+  string model_id = 1;
+  double latency_ms = 2;
+  InferenceResult results = 3;
+}
+
+message InferenceResult {
+  repeated Detection detections = 1;
+  repeated Classification classifications = 2;
+  repeated MaskData masks = 3;
+  repeated KeypointSet poses = 4;
+  repeated FloatEmbedding embeddings = 5;
+  repeated OcrText ocr = 6;
+}
+
+message KeypointSet {
+  repeated KeypointProto keypoints = 1;
+  uint32 num_keypoints = 2;
+}
+
+message KeypointProto {
+  float x = 1;
+  float y = 2;
+  float confidence = 3;
+  optional string name = 4;
+}
+
+message FloatEmbedding {
+  repeated float vector = 1;
+  uint32 dimensions = 2;
+}
+
+message OcrText {
+  string text = 1;
+  repeated TextBox boxes = 2;
+  float confidence = 3;
+}
+
+message Detection {
+  string label = 1;
+  float confidence = 2;
+  repeated float bbox = 3;
+  optional uint64 track_id = 4;
+}
+
+message Classification {
+  string label = 1;
+  float confidence = 2;
+}
+
+// === Streaming Messages ===
+
+message InferStreamRequest {
+  string stream_id = 1;
+  string model_id = 2;
+  bytes frame_data = 3;
+  optional InferConfig config = 4;
+  optional string text_prompt = 5;  // 用于 open-set detection
+}
+
+message InferStreamResponse {
+  string stream_id = 1;
+  InferenceResult result = 2;
+  double latency_ms = 3;
+  int64 timestamp = 4;
+}
+
+message SubscribeRequest {
+  oneof action {
+    Subscribe subscribe = 1;
+    Unsubscribe unsubscribe = 2;
+    InferFrame infer_frame = 3;
+  }
+}
+
+message Subscribe {
+  string stream_id = 1;
+}
+
+message Unsubscribe {
+  string stream_id = 1;
+}
+
+message InferFrame {
+  string stream_id = 1;
+  string model_id = 2;
+  bytes frame_data = 3;
+  optional InferConfig config = 4;
+  optional string text_prompt = 5;  // 用于 open-set detection
+}
+
+message StreamResult {
+  string stream_id = 1;
+  InferenceResult result = 2;
+  string status = 3;
+  optional string error_message = 4;
+  int64 timestamp = 5;
+}
+
+// === Model Management Messages ===
+
+message LoadModelRequest {
+  ModelSource source = 1;
+  optional string model_id = 2;
+  optional ModelConfig config = 3;
+}
+
+message ModelSource {
+  oneof source {
+    string local_path = 1;
+    ModelUrl url = 2;
+  }
+}
+
+message ModelUrl {
+  string url = 1;
+  optional string checksum = 2;
+}
+
+message ModelConfig {
+  optional float conf_threshold = 1;
+  optional float iou_threshold = 2;
+  optional string execution_provider = 3;
+  optional uint32 device_id = 4;
+}
+
+message LoadModelResponse {
+  bool success = 1;
+  string model_id = 2;
+  string status = 3;
+  optional string message = 4;
+}
+
+message LoadFromUrlRequest {
+  string url = 1;
+  optional string model_id = 2;
+  optional string checksum = 3;
+}
+
+message LoadFromVTServerRequest {
+  string version_id = 1;
+  optional string model_id = 2;
+}
+
+message UnloadModelRequest {
+  string model_id = 1;
+}
+
+message UnloadModelResponse {
+  bool success = 1;
+}
+
+message ReloadModelRequest {
+  string model_id = 1;
+}
+
+message GetModelStatusRequest {
+  string model_id = 1;
+}
+
+message ModelStatusResponse {
+  string id = 1;
+  string version = 2;
+  string model_type = 3;
+  string status = 4;
+  optional int64 loaded_at = 5;
+  string source = 6;
+}
+
+message ListModelsRequest {}
+
+message ListModelsResponse {
+  repeated ModelInfo models = 1;
+}
+
+message ModelInfo {
+  string id = 1;
+  string version = 2;
+  string model_type = 3;
+  string status = 4;
+  repeated string labels = 5;
+}
+
+// === Eval Messages ===
+
+message CreateEvalRequest {
+  string model_id = 1;
+  string dataset_path = 2;
+  string dataset_type = 3;
+  optional EvalParams params = 4;
+}
+
+message EvalParams {
+  optional uint32 batch_size = 1;
+  optional float conf_threshold = 2;
+  optional float iou_threshold = 3;
+  optional uint32 max_samples = 4;
+  repeated string classes = 5;
+  map<string, string> label_mapping = 6;
+}
+
+message CreateEvalResponse {
+  string job_id = 1;
+  string status = 2;
+}
+
+message ListEvalJobsRequest {}
+
+message EvalJobListResponse {
+  repeated EvalJobResponse jobs = 1;
+}
+
+message GetEvalJobRequest {
+  string job_id = 1;
+}
+
+message EvalJobResponse {
+  string job_id = 1;
+  string model_id = 2;
+  string status = 3;
+  optional float progress = 4;
+  optional uint32 processed = 5;
+  optional uint32 total = 6;
+  int64 created_at = 7;
+  optional int64 started_at = 8;
+  optional int64 completed_at = 9;
+  optional string error = 10;
+}
+
+message GetEvalResultRequest {
+  string job_id = 1;
+}
+
+message EvalResultResponse {
+  string job_id = 1;
+  string model_id = 2;
+  float precision = 3;
+  float recall = 4;
+  float f1_score = 5;
+  float map50 = 6;
+  float map50_95 = 7;
+  int64 completed_at = 8;
+}
+
+message DeleteEvalJobRequest {
+  string job_id = 1;
+}
+
+message DeleteEvalJobResponse {
+  bool success = 1;
+}
+
+message DownloadEvalFileRequest {
+  string job_id = 1;
+  string file_name = 2;
+}
+
+message DownloadEvalAllRequest {
+  string job_id = 1;
+}
+
+message EvalFileChunk {
+  bytes data = 1;
+  string file_name = 2;
+  bool is_last = 3;
+}
+
+// === Tuning Messages ===
+
+message CreateTuningRequest {
+  string model_id = 1;
+  TuningDataSource data_source = 2;
+  TuningObjective objective = 3;
+  optional uint32 max_iterations = 4;
+}
+
+message TuningDataSource {
+  oneof source {
+    string dataset_path = 1;
+    TuningStreamConfig stream_config = 2;
+  }
+}
+
+message TuningStreamConfig {
+  string stream_id = 1;
+  uint32 sample_count = 2;
+}
+
+message TuningObjective {
+  oneof objective {
+    ThresholdObjective threshold = 1;
+    CountObjective count = 2;
+  }
+}
+
+message ThresholdObjective {
+  string metric = 1;
+  float target_value = 2;
+}
+
+message CountObjective {
+  uint32 target_count = 1;
+  string condition_type = 2;
+  repeated ScenarioCondition conditions = 3;
+}
+
+message ScenarioCondition {
+  string class_label = 1;
+  optional float min_confidence = 2;
+  optional BboxConstraint bbox_constraint = 3;
+}
+
+message BboxConstraint {
+  float min_area = 1;
+  float max_area = 2;
+}
+
+message CreateTuningResponse {
+  string job_id = 1;
+  string status = 2;
+}
+
+message ListTuningJobsRequest {}
+
+message TuningJobListResponse {
+  repeated TuningJobResponse jobs = 1;
+}
+
+message GetTuningJobRequest {
+  string job_id = 1;
+}
+
+message TuningJobResponse {
+  string job_id = 1;
+  string model_id = 2;
+  string status = 3;
+  optional float progress = 4;
+  optional uint32 processed = 5;
+  optional uint32 total = 6;
+  int64 created_at = 7;
+  optional int64 started_at = 8;
+  optional int64 completed_at = 9;
+}
+
+message DeleteTuningJobRequest {
+  string job_id = 1;
+}
+
+message DeleteTuningJobResponse {
+  bool success = 1;
+}
+
+message GetTuningStrategyRequest {
+  string job_id = 1;
+}
+
+message TuningStrategyResponse {
+  string job_id = 1;
+  string strategy_name = 2;
+  optional ThresholdStrategy threshold_strategy = 3;
+}
+
+message ThresholdStrategy {
+  float conf_threshold = 1;
+  float iou_threshold = 2;
+}
+
+// === Stream Messages ===
+
+message CreateStreamRequest {
+  StreamSourceConfig source = 1;
+  string model_id = 2;
+  optional uint32 fps = 3;
+  // Per-stream tracker override. Unset => server resolves to the global default
+  // (config.yaml stream.tracker), falling back to the built-in ByteTrack.
+  optional TrackerConfig tracker = 4;
+}
+
+message StreamSourceConfig {
+  oneof source {
+    string video_path = 1;
+    StreamUrl url = 2;
+    StreamRtsp rtsp = 3;
+    StreamWebcam webcam = 4;
+  }
+}
+
+message StreamUrl {
+  string url = 1;
+}
+
+message StreamRtsp {
+  string url = 1;
+  optional string username = 2;
+  optional string password = 3;
+}
+
+message StreamWebcam {
+  uint32 device_id = 1;
+}
+
+// === Tracker Messages ===
+// Multi-object tracker selection. All params are optional (proto3 explicit
+// presence): unset means "use the server default". A client may send an empty
+// variant (e.g. { byte_track: {} }) to select a tracker with default params.
+message TrackerConfig {
+  oneof kind {
+    ByteTrackTracker  byte_track   = 1;
+    OcSortTracker     oc_sort       = 2;
+    BoostTrackTracker boost_track   = 3;
+    BotSortTracker    bot_sort      = 4;
+    FastTracker       fast_tracker  = 5;
+  }
+}
+
+message ByteTrackTracker {
+  optional uint32 frame_rate = 1;
+  optional uint32 track_buffer = 2;
+  optional float track_thresh = 3;
+  optional float high_thresh = 4;
+  optional float match_thresh = 5;
+}
+
+message OcSortTracker {
+  optional float det_thresh = 1;
+}
+
+message BoostTrackTracker {
+  optional float det_thresh = 1;
+  optional float iou_threshold = 2;
+  optional uint32 max_age = 3;
+  optional uint32 min_hits = 4;
+}
+
+message BotSortTracker {
+  optional uint32 frame_rate = 1;
+  optional uint32 track_buffer = 2;
+  optional float track_high_thresh = 3;
+  optional float track_low_thresh = 4;
+  optional float new_track_thresh = 5;
+  optional float match_thresh = 6;
+}
+
+message FastTracker {
+  optional uint32 frame_rate = 1;
+  optional uint32 track_buffer = 2;
+  optional float track_thresh = 3;
+  optional float match_thresh = 4;
+}
+
+message StreamResponse {
+  string stream_id = 1;
+  string status = 2;
+  optional StreamSourceConfig source = 3;
+  optional string model_id = 4;
+  optional uint32 fps = 5;
+}
+
+message ListStreamsRequest {}
+
+message StreamListResponse {
+  repeated StreamResponse streams = 1;
+}
+
+message GetStreamRequest {
+  string stream_id = 1;
+}
+
+message DeleteStreamRequest {
+  string stream_id = 1;
+}
+
+message DeleteStreamResponse {
+  bool success = 1;
+}
+
+message StartStreamRequest {
+  string stream_id = 1;
+}
+
+message StopStreamRequest {
+  string stream_id = 1;
+}
+
+message GetStreamResultsRequest {
+  string stream_id = 1;
+  optional uint32 limit = 2;
+}
+
+message GetStreamResultsResponse {
+  string stream_id = 1;
+  repeated StreamFrameResult results = 2;
+  uint32 total = 3;
+}
+
+message StreamFrameResult {
+  uint64 frame_number = 1;
+  InferenceResult result = 2;
+  int64 timestamp = 3;
+}
+
+// === Workflow Messages ===
+
+message ExecuteWorkflowRequest {
+  WorkflowDefinition definition = 1;
+  map<string, Value> inputs = 2;
+}
+
+message WorkflowDefinition {
+  repeated WorkflowStep steps = 1;
+}
+
+message WorkflowStep {
+  string id = 1;
+  string block_type = 2;
+  map<string, Value> inputs = 3;
+  repeated string outputs = 4;
+}
+
+message Value {
+  oneof value {
+    string string_value = 1;
+    int64 int_value = 2;
+    double float_value = 3;
+    bool bool_value = 4;
+    bytes bytes_value = 5;
+    ValueList list_value = 6;
+    ValueMap map_value = 7;
+  }
+}
+
+message ValueList {
+  repeated Value values = 1;
+}
+
+message ValueMap {
+  map<string, Value> values = 1;
+}
+
+message ExecuteWorkflowResponse {
+  string workflow_id = 1;
+  double execution_time_ms = 2;
+  map<string, Value> outputs = 3;
+  uint32 steps_executed = 4;
+}
+
+message ValidateWorkflowRequest {
+  WorkflowDefinition definition = 1;
+}
+
+message ValidateWorkflowResponse {
+  bool valid = 1;
+  repeated WorkflowValidationError errors = 2;
+}
+
+message WorkflowValidationError {
+  string code = 1;
+  string message = 2;
+  optional string step_id = 3;
+}
+
+message ListBlocksRequest {}
+
+message ListBlocksResponse {
+  repeated BlockInfoResponse blocks = 1;
+  uint32 total = 2;
+}
+
+message BlockInfoResponse {
+  string block_type = 1;
+  string name = 2;
+  string description = 3;
+  string category = 4;
+  repeated BlockInputSpec inputs = 5;
+  repeated BlockOutputSpec outputs = 6;
+}
+
+message BlockInputSpec {
+  string name = 1;
+  string value_type = 2;
+  optional string default_value = 3;
+  bool required = 4;
+}
+
+message BlockOutputSpec {
+  string name = 1;
+  string value_type = 2;
+  string description = 3;
+}
+
+// === Specialized Messages ===
+
+message ClipImageRequest {
+  bytes image_data = 1;
+  optional string model_id = 2;
+}
+
+message ClipTextRequest {
+  string text = 1;
+  optional string model_id = 2;
+}
+
+message ClipCompareRequest {
+  bytes image_data = 1;
+  optional string text = 2;
+  optional bytes other_image_data = 3;
+  optional string model_id = 4;
+}
+
+message ClipEmbeddingResponse {
+  repeated float embedding = 1;
+  uint32 dimensions = 2;
+  string model_id = 3;
+}
+
+message ClipCompareResponse {
+  float similarity = 1;
+  string model_id = 2;
+}
+
+message SamSegmentRequest {
+  bytes image_data = 1;
+  repeated PointPrompt points = 2;
+  repeated BoundingBox boxes = 3;
+  optional string model_id = 4;
+}
+
+message PointPrompt {
+  float x = 1;
+  float y = 2;
+  int32 label = 3;
+}
+
+message BoundingBox {
+  float x1 = 1;
+  float y1 = 2;
+  float x2 = 3;
+  float y2 = 4;
+}
+
+message SamSegmentResponse {
+  repeated MaskData masks = 1;
+  repeated float scores = 2;
+  string model_id = 3;
+}
+
+message MaskData {
+  bytes data = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+}
+
+message OcrRequest {
+  bytes image_data = 1;
+  repeated string languages = 2;
+  optional string model_id = 3;
+}
+
+message OcrResponse {
+  string text = 1;
+  repeated TextBox boxes = 2;
+  float confidence = 3;
+  string model_id = 4;
+}
+
+message TextBox {
+  string text = 1;
+  repeated float bbox = 2;
+  float confidence = 3;
+}
+
+// === Health Messages ===
+
+message HealthRequest {}
+
+message HealthResponse {
+  string status = 1;
+}
+
+// === Video Understanding Messages ===
+
+message AskVideoRequest {
+  oneof source {
+    string stream_id = 1;
+    string video_path = 2;
+    string video_url = 3;
+  }
+  string prompt = 4;
+  optional string system_prompt = 5;
+  optional string backend = 6;
+  optional uint32 max_tokens = 7;
+  optional string sample_strategy = 8;
+  optional uint32 sample_fps = 9;
+  optional uint32 max_frames = 10;
+  // Perceptual-hash threshold (Hamming distance, 0..64). When > 0, the sampler
+  // drops frames whose pHash is within `hash_threshold` bits of the previously
+  // sampled frame. 0 (default) disables dedup and preserves legacy behavior.
+  optional float hash_threshold = 11;
+}
+
+message AskVideoResponse {
+  string text = 1;
+  string model = 2;
+  uint32 input_tokens = 3;
+  uint32 output_tokens = 4;
+  double latency_ms = 5;
+  uint32 frames_sampled = 6;
+}
+
+message AskVideoChunk {
+  string text_delta = 1;
+  bool done = 2;
+  optional uint32 input_tokens = 3;
+  optional uint32 output_tokens = 4;
+}
+
+message SummarizeVideoRequest {
+  oneof source {
+    string stream_id = 1;
+    string video_path = 2;
+    string video_url = 3;
+  }
+  optional string context = 4;
+  optional string backend = 5;
+}
+
+message SummarizeVideoResponse {
+  string summary = 1;
+  uint32 track_count = 2;
+  uint32 event_count = 3;
+  string model = 4;
+  uint32 input_tokens = 5;
+  uint32 output_tokens = 6;
+}
+
+message MemoryQueryRequest {
+  string stream_id = 1;
+  oneof query {
+    int64 start_ms = 2;
+    string event_type = 3;
+    uint64 track_id = 4;
+  }
+  uint32 limit = 5;
+}
+
+message MemoryQueryResponse {
+  repeated MemoryEntryProto entries = 1;
+}
+
+message MemoryEntryProto {
+  int64 timestamp = 1;
+  string event_type = 2;
+  string description = 3;
+  repeated uint64 track_ids = 4;
+}

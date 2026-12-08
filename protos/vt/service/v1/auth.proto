@@ -1,0 +1,288 @@
+syntax = "proto3";
+
+package vt.service.v1;
+
+import "vt/service/v1/common.proto";
+
+// Auth service handles authentication, users, roles, and API keys
+service AuthService {
+  // Authentication
+  rpc Login(LoginRequest) returns (LoginResponse);
+  rpc Logout(Empty) returns (MessageResponse);
+  rpc GetCurrentUser(Empty) returns (AuthTokenResponse);
+  rpc ModifyPassword(ModifyPasswordRequest) returns (MessageResponse);
+  rpc ChangePassword(ChangePasswordRequest) returns (MessageResponse);
+  rpc GetLoginLogs(LoginLogRequest) returns (LoginLogResponse);
+  rpc ResetUserPassword(ResetUserPasswordRequest) returns (MessageResponse);
+
+  // User management
+  rpc ListUsers(ListUsersRequest) returns (UserListResponse);
+  rpc CreateUser(AddUserRequest) returns (IdResponse);
+  rpc GetUser(GetUserRequest) returns (UserResponse);
+  rpc UpdateUser(UpdateUserRequest) returns (MessageResponse);
+  rpc DeleteUser(DeleteUserRequest) returns (MessageResponse);
+  rpc UpdateUserState(UpdateUserStateRequest) returns (MessageResponse);
+
+  // Role management
+  rpc GetRightsTree(Empty) returns (RightsTreeResponse);
+  rpc CreateRole(AddRoleRequest) returns (IdResponse);
+  rpc ListRoles(Empty) returns (RoleListResponse);
+  rpc GetRole(GetRoleRequest) returns (RoleResponse);
+  rpc DeleteRole(DeleteRoleRequest) returns (MessageResponse);
+  rpc UpdateRoleInfo(UpdateRoleInfoRequest) returns (MessageResponse);
+  rpc UpdateRoleRights(UpdateRoleRightsRequest) returns (MessageResponse);
+
+  // API Key management
+  rpc CreateApiKey(CreateApiKeyRequest) returns (CreateApiKeyResponse);
+  rpc ListApiKeys(Empty) returns (ApiKeyListResponse);
+  rpc DeleteApiKey(DeleteApiKeyRequest) returns (MessageResponse);
+
+  // Harness web entry: returns a short-lived one-hop URL the browser opens
+  // in a new tab to reach the dsh web UI authenticated (the harness launch
+  // token rotates on every harness restart, so it cannot be embedded in the
+  // frontend).
+  rpc GetHarnessEntryUrl(Empty) returns (HarnessEntryUrlResponse);
+}
+
+// === Harness entry messages ===
+
+message HarnessEntryUrlResponse {
+  bool success = 1;
+  // Relative URL on the frontend origin, e.g. "/api/harness/entry?ticket=…".
+  // Open in a new tab; the backend redirects to the harness with the live
+  // launch token.
+  string url = 2;
+}
+
+// === User messages ===
+
+message UserData {
+  string id = 1;
+  string username = 2;
+  string type = 3;
+  int32 state = 4;
+  optional string nick_name = 5;
+  optional string email = 6;
+  optional string phone = 7;
+  optional string avatar = 8;
+  optional string role_id = 9;
+  optional string role_name = 10;
+  optional int64 created_at = 11;
+  optional int64 updated_at = 12;
+}
+
+message UserResponse {
+  bool success = 1;
+  UserData data = 2;
+}
+
+message UserListResponse {
+  bool success = 1;
+  repeated UserData data = 2;
+  PaginationMeta pagination = 3;
+}
+
+message ListUsersRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+  optional string username = 3;
+  optional string role_id = 4;
+  optional int32 state = 5;
+}
+
+message GetUserRequest {
+  string user_id = 1;
+}
+
+message AddUserRequest {
+  string username = 1;
+  string password = 2;
+  optional string nick_name = 3;
+  optional string email = 4;
+  optional string phone = 5;
+  optional string role_id = 6;
+  optional int32 state = 7;
+}
+
+message UpdateUserRequest {
+  string user_id = 1;
+  optional string nick_name = 2;
+  optional string email = 3;
+  optional string phone = 4;
+  optional string role_id = 5;
+  optional int32 state = 6;
+}
+
+message DeleteUserRequest {
+  string user_id = 1;
+}
+
+message UpdateUserStateRequest {
+  repeated string user_ids = 1;
+  int32 state = 2;
+}
+
+// === Login/Auth messages ===
+
+message LoginRequest {
+  string username = 1;
+  string password = 2;
+}
+
+message LoginResponse {
+  bool success = 1;
+  LoginData data = 2;
+}
+
+message LoginData {
+  string token = 1;
+  string platform = 2;
+  UserData user = 3;
+}
+
+message AuthTokenResponse {
+  bool success = 1;
+  AuthTokenData data = 2;
+}
+
+message AuthTokenData {
+  UserData user = 1;
+  string token = 2;
+  string platform = 3;
+  repeated MenuItem menu_list = 4;
+  RoleData role = 5;
+  repeated string rights = 6;
+}
+
+message MenuItem {
+  string id = 1;
+  string name = 2;
+  string path = 3;
+  string icon = 4;
+  repeated MenuItem children = 5;
+}
+
+message ModifyPasswordRequest {
+  string new_password = 1;
+}
+
+message ChangePasswordRequest {
+  string old_password = 1;
+  string new_password = 2;
+}
+
+message LoginLogRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+}
+
+message LoginLogResponse {
+  bool success = 1;
+  repeated LoginLogEntry data = 2;
+  PaginationMeta pagination = 3;
+}
+
+message LoginLogEntry {
+  string id = 1;
+  string user_id = 2;
+  string username = 3;
+  string ip = 4;
+  string user_agent = 5;
+  int64 created_at = 6;
+}
+
+message ResetUserPasswordRequest {
+  string user_id = 1;
+  string new_password = 2;
+}
+
+// === Role messages ===
+
+message RoleData {
+  string id = 1;
+  string name = 2;
+  optional string description = 3;
+  int32 state = 4;
+  repeated string rights = 5;
+}
+
+message RoleResponse {
+  bool success = 1;
+  RoleData data = 2;
+}
+
+message RoleListResponse {
+  bool success = 1;
+  repeated RoleData data = 2;
+}
+
+message RightsTreeResponse {
+  bool success = 1;
+  repeated RightNode data = 2;
+}
+
+message RightNode {
+  string id = 1;
+  string name = 2;
+  repeated RightNode children = 3;
+  // Permission key (e.g. "dc-dataset-add"); omitted by legacy rights trees
+  // whose documents carry no key field.
+  string key = 4;
+}
+
+message AddRoleRequest {
+  string name = 1;
+  optional string description = 2;
+  repeated string rights = 3;
+}
+
+message GetRoleRequest {
+  string role_id = 1;
+}
+
+message DeleteRoleRequest {
+  string role_id = 1;
+}
+
+message UpdateRoleInfoRequest {
+  string role_id = 1;
+  optional string name = 2;
+  optional string description = 3;
+  optional int32 state = 4;
+}
+
+message UpdateRoleRightsRequest {
+  string role_id = 1;
+  repeated string rights = 2;
+}
+
+// === API Key messages ===
+
+message ApiKeyData {
+  string id = 1;
+  string name = 2;
+  string key = 3;
+  optional int64 expires_at = 4;
+  int64 created_at = 5;
+  // Key lifecycle state: "active" or "revoked".
+  string state = 6;
+}
+
+message CreateApiKeyRequest {
+  string name = 1;
+  optional int32 expires_in_days = 2;
+}
+
+message CreateApiKeyResponse {
+  bool success = 1;
+  ApiKeyData data = 2;
+}
+
+message ApiKeyListResponse {
+  bool success = 1;
+  repeated ApiKeyData data = 2;
+}
+
+message DeleteApiKeyRequest {
+  string key_id = 1;
+}

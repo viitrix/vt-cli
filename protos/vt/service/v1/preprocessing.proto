@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package vt.service.v1;
+
+import "vt/service/v1/common.proto";
+
+// Preprocessing service handles data preprocessing tasks
+service PreprocessingService {
+  rpc StartPreprocessing(StartPreprocessingRequest) returns (TaskStartedResponse);
+  rpc StopPreprocessing(StopPreprocessingRequest) returns (MessageResponse);
+  rpc GetPreprocessingStatus(GetPreprocessingStatusRequest) returns (PreprocessingStatusResponse);
+}
+
+message StartPreprocessingRequest {
+  string task_id = 1;
+  optional string config = 2;
+}
+
+message TaskStartedResponse {
+  bool success = 1;
+  string task_id = 2;
+  string status = 3;
+}
+
+message StopPreprocessingRequest {
+  string task_id = 1;
+}
+
+message GetPreprocessingStatusRequest {
+  string task_id = 1;
+}
+
+message PreprocessingStatusResponse {
+  bool success = 1;
+  PreprocessingStatusData data = 2;
+}
+
+message PreprocessingStatusData {
+  string task_id = 1;
+  string status = 2;
+  optional float progress = 3;
+  optional string message = 4;
+}
