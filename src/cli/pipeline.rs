@@ -285,6 +285,7 @@ fn device_password_from(secrets_json: &str) -> Option<String> {
 }
 
 /// Write the password as a shell-sourceable file readable only by its owner.
+#[cfg(unix)]
 fn write_secrets_file(path: &std::path::Path, password: &str) -> Result<()> {
     use std::io::Write as _;
     use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
@@ -311,6 +312,31 @@ fn write_secrets_file(path: &std::path::Path, password: &str) -> Result<()> {
     file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
     // Single-quoted with embedded quotes escaped: the value is a device admin
     // password and may contain shell metacharacters.
+    writeln!(
+        file,
+        "export EDGEBOX_PASSWORD='{}'",
+        password.replace('\'', r"'\''")
+    )?;
+    Ok(())
+}
+
+/// Windows build: no POSIX mode bits. The file is created under the user's
+/// profile and inherits that directory's ACL; the stage-secrets flow is still
+/// driven from a POSIX shell, so keep the payload identical.
+#[cfg(not(unix))]
+fn write_secrets_file(path: &std::path::Path, password: &str) -> Result<()> {
+    use std::io::Write as _;
+
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(path)?;
     writeln!(
         file,
         "export EDGEBOX_PASSWORD='{}'",
