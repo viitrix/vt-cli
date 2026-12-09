@@ -351,7 +351,12 @@ impl AuthCommands {
                     // A transient/network failure is different and keeps the
                     // stored state, so a flaky link does not log the user out.
                     let text = e.to_string().to_lowercase();
-                    if text.contains("unauthenticated") || text.contains("401") {
+                    // Different transports phrase a rejected credential
+                    // differently ("Unauthenticated", "Invalid token", HTTP 401).
+                    let rejected = ["unauthenticated", "invalid token", "not authenticated", "401"]
+                        .iter()
+                        .any(|needle| text.contains(needle));
+                    if rejected {
                         eprintln!("User: (credentials rejected: {e})");
                         method = "expired";
                         verified = false;

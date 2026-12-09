@@ -1,6 +1,6 @@
 [package]
 name = "vt-cli"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 description = "CLI tool for VT machine learning training platform"
 authors = ["Li Zhiguang <lizhiguang@viitrix.com>"]
